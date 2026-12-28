@@ -3,7 +3,7 @@
 ## Title: AutoSet
 ## Notes: Automatically switches Blizzard equipment sets based on spec, PvP and mount
 ## Author: nobbe
-## Version: 1.0.0
+## Version: 1.1.0
 ## X-Website: https://github.com/nobbe/wow-autoset
 
 ## SavedVariablesPerCharacter: AutoSetDB
