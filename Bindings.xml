@@ -1,0 +1,5 @@
+<Bindings>
+    <Binding name="AUTOSET_TOGGLE" header="AUTOSET" category="ADDONS">
+        AutoSet_Toggle()
+    </Binding>
+</Bindings>
