@@ -4,7 +4,7 @@ local ADDON = ...
 -- Settings are saved per character in AutoSetDB.
 local function NewDB()
     -- specs[1] / specs[2] = dual spec slot 1 / 2
-    return { enabled = true, specs = {}, mountEnabled = true, mountSet = "Mount", pvpOnFlag = false, slotMode = true }
+    return { enabled = true, specs = {}, mountEnabled = true, mountSet = "Mount", swimEnabled = false, swimSet = "Swim", pvpOnFlag = false, slotMode = true }
 end
 
 local db
@@ -218,14 +218,51 @@ local function MountRuleActive()
         and (not RaidMode() or db.mountInRaid ~= false) and SetExists(db.mountSet)
 end
 
+-- Swimming: the set is worn after a second in the water and kept for three seconds after leaving
+-- it, so wading along a shore doesn't swap gear back and forth. Mounted, the mount set wins.
+local swimActive, swimSince, swimLost
+local SWIM_DELAY, SWIM_HOLD = 1, 3
+
+local function SwimRuleActive()
+    if not (db.swimEnabled and (db.swimInPvP or not InPvP()) and SetExists(db.swimSet)) then
+        swimActive, swimSince, swimLost = false, nil, nil
+        return false
+    end
+    local now = GetTime()
+    if IsSwimming() then
+        swimLost = nil
+        swimSince = swimSince or now
+        if not swimActive and now - swimSince >= SWIM_DELAY then swimActive = true end
+    else
+        swimSince = nil
+        if swimActive then
+            swimLost = swimLost or now
+            if now - swimLost >= SWIM_HOLD then swimActive, swimLost = false, nil end
+        end
+    end
+    return swimActive
+end
+
+-- The set that is only worn for a moment (mounted, swimming) and the one to go back to afterwards.
+local function IsOverrideSet(name)
+    return name and (name == db.mountSet or name == db.swimSet)
+end
+
 local function Evaluate()
     if not db or not db.enabled or InCombatLockdown() or UnitIsDeadOrGhost("player") then return end
     if EditingSets() or RaidMode() == "off" then return end
+    local swimming = SwimRuleActive()
     if MountRuleActive() then
         -- remember what was worn before, so it can be restored afterwards
         local cur = EquippedSetName()
-        if cur and cur ~= db.mountSet then db.preMount = cur end
+        if cur and not IsOverrideSet(cur) then db.preMount = cur end
         Equip(db.mountSet, "mounted")
+        return
+    end
+    if swimming then
+        local cur = EquippedSetName()
+        if cur and not IsOverrideSet(cur) then db.preMount = cur end
+        Equip(db.swimSet, "swimming")
         return
     end
     local name, reason = Desired()
@@ -251,7 +288,7 @@ end
 
 local function MacroBody(spell)
     local set = Desired()
-    if not set and db.enabled and RaidMode() ~= "off" and IsMounted() then set = db.preMount end
+    if not set and db.enabled and RaidMode() ~= "off" and (IsMounted() or swimActive) then set = db.preMount end
     local body = "#showtooltip " .. spell .. "\n"
     if set then body = body .. "/equipset " .. set .. "\n" end
     return body .. "/cast " .. spell
@@ -461,6 +498,15 @@ local function BuildPanel()
         function() return db.mountInPvP end, function(v) db.mountInPvP = v end)
         :SetPoint("TOPLEFT", 12, y)
     y = y - 28
+    Check(panel, "When swimming", function() return db.swimEnabled end, function(v) db.swimEnabled = v end)
+        :SetPoint("TOPLEFT", 12, y)
+    CycleButton(panel, function() return db.swimSet end, function(v) db.swimSet = v end)
+        :SetPoint("TOPLEFT", 140, y)
+    y = y - 30
+    Check(panel, "Use swim set in BGs/arena",
+        function() return db.swimInPvP end, function(v) db.swimInPvP = v end)
+        :SetPoint("TOPLEFT", 12, y)
+    y = y - 28
     Check(panel, "Use PvP set when PvP flagged in the world",
         function() return db.pvpOnFlag end, function(v) db.pvpOnFlag = v end)
         :SetPoint("TOPLEFT", 12, y)
@@ -596,6 +642,21 @@ local function BuildSetDialog()
     y = y - 24
     Check(setDialog, "Also in raids",
         function() return db.mountInRaid ~= false end, function(v) db.mountInRaid = v end)
+        :SetPoint("TOPLEFT", 24, y)
+    y = y - 30
+
+    Check(setDialog, "Use when swimming",
+        function() return db.swimEnabled and db.swimSet == currentSet end,
+        function(v)
+            if v then
+                db.swimSet, db.swimEnabled = currentSet, true
+            elseif db.swimSet == currentSet then
+                db.swimSet = nil
+            end
+        end):SetPoint("TOPLEFT", 12, y)
+    y = y - 24
+    Check(setDialog, "Also in BGs/arena",
+        function() return db.swimInPvP end, function(v) db.swimInPvP = v end)
         :SetPoint("TOPLEFT", 24, y)
     y = y - 30
 
@@ -883,6 +944,8 @@ SlashCmdList.AUTOSET = function(msg)
         print(("AutoSet: equipped = %s, mount set = %s, mounted = %s, before mount = %s, gear menu = %s, paused (editing) = %s"):format(
             tostring(EquippedSetName()), tostring(db.mountSet), tostring(IsMounted()),
             tostring(db.preMount), menuWorks and "yes" or "no/unknown", tostring(EditingSets())))
+        print(("AutoSet: swim set = %s (%s), swimming = %s, swim rule active = %s"):format(
+            tostring(db.swimSet), db.swimEnabled and "on" or "off", tostring(IsSwimming() and true or false), tostring(swimActive and true or false)))
         local zk, zname = CurrentZone()
         print(("AutoSet: zone = %s (%s), zone set = %s, target = %s / %s, target set = %s (from %s)"):format(
             tostring(zname), tostring(zk), tostring(zk and db.zones[zk] and db.zones[zk].set),

@@ -9,6 +9,10 @@ equipment sets with its own system; it just decides which of your sets to wear.
 - **Spec sets**: a normal and a PvP (BG/arena) set per dual spec slot.
 - **Mount set**: swaps to a mount set while mounted and back to the previous set
   when you dismount. Optional in BGs/arenas and raids.
+- **Swim set**: swaps to a swim set after a second in the water and back three seconds
+  after you leave it, so wading along a shore does not swap gear back and forth. Off by
+  default; turn it on in `/autoset` ("When swimming") or per set in the gear menu
+  ("Use when swimming"). Not used in BGs/arenas unless you ask for it.
 - **PvP set** when PvP flagged in the world (optional).
 - **Zone rules**: wear a set in a specific dungeon or zone (e.g. Stratholme).
 - **Target rules**: wear a set against a creature type (e.g. Undead) or a specific
@@ -20,7 +24,7 @@ equipment sets with its own system; it just decides which of your sets to wear.
   can't be equipped, and pause/resume with `/autoset pause` or a key binding.
 - Pauses while you edit your equipment sets.
 
-Rule priority: mount > zone > PvP > target > spec.
+Rule priority: mount > swim > zone > PvP > target > spec.
 
 Gear can't be swapped in combat, so swaps happen as soon as combat ends.
 
