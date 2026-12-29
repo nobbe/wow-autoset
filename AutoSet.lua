@@ -243,37 +243,87 @@ local function SwimRuleActive()
     return swimActive
 end
 
--- The set that is only worn for a moment (mounted, swimming) and the one to go back to afterwards.
+-- Fishing: a fishing pole in the main hand means "I'm fishing", so the fishing set is kept on
+-- (it should contain the pole). Taking the pole off hands control back to the other rules.
+local function FishingPoleWorn()
+    local id = GetInventoryItemID("player", 16)
+    if not id then return false end
+    local info = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    if not info then return false end
+    local _, _, _, _, _, classID, subClassID = info(id)
+    return classID == 2 and subClassID == 20  -- weapon / fishing pole
+end
+
+local function FishingRuleActive()
+    return db.fishEnabled and (db.fishInPvP or not InPvP()) and SetExists(db.fishSet) and FishingPoleWorn()
+end
+
+-- The sets that are only worn for a moment (mounted, swimming, fishing) and the one to go back to afterwards.
 local function IsOverrideSet(name)
-    return name and (name == db.mountSet or name == db.swimSet)
+    return name and (name == db.mountSet or name == db.swimSet or name == db.fishSet)
+end
+
+-- Manual override: when the player puts on a set by hand (not AutoSet, not what the rules want),
+-- that set is left alone until the situation changes: new zone, spec, mounting or combat.
+local manualSet            -- set the player switched to, held until a trigger clears it
+local lastSeen, seenInit   -- set worn on the previous check
+local autoTarget           -- set AutoSet itself last asked for
+local wasSwimming
+
+local function ClearManual()
+    manualSet = nil
+end
+
+-- What the rules pick right now: name, reason and whether it is a temporary override set.
+local function PickSet(swimming)
+    if MountRuleActive() then return db.mountSet, "mounted", true end
+    if swimming then return db.swimSet, "swimming", true end
+    if FishingRuleActive() then return db.fishSet, "fishing", true end
+    local name, reason = Desired()
+    return name, reason, false
 end
 
 local function Evaluate()
     if not db or not db.enabled or InCombatLockdown() or UnitIsDeadOrGhost("player") then return end
     if EditingSets() or RaidMode() == "off" then return end
     local swimming = SwimRuleActive()
-    if MountRuleActive() then
+    if swimming and not wasSwimming then ClearManual() end  -- starting to swim ends a manual hold
+    wasSwimming = swimming
+    local name, reason, override = PickSet(swimming)
+    local cur = EquippedSetName()
+
+    if db.manualOverride ~= false then
+        if not seenInit then
+            seenInit, lastSeen = true, cur
+        elseif cur ~= lastSeen then
+            lastSeen = cur
+            if cur and cur ~= autoTarget and cur ~= name then manualSet = cur end
+        end
+        if manualSet then
+            if cur == manualSet then return end  -- hold what the player chose
+            manualSet = nil
+        end
+    else
+        manualSet = nil
+    end
+
+    if override then
         -- remember what was worn before, so it can be restored afterwards
-        local cur = EquippedSetName()
         if cur and not IsOverrideSet(cur) then db.preMount = cur end
-        Equip(db.mountSet, "mounted")
+        autoTarget = name
+        Equip(name, reason)
         return
     end
-    if swimming then
-        local cur = EquippedSetName()
-        if cur and not IsOverrideSet(cur) then db.preMount = cur end
-        Equip(db.swimSet, "swimming")
-        return
-    end
-    local name, reason = Desired()
     if name then
+        autoTarget = name
         Equip(name, reason)
         db.preMount = nil
         return
     end
     -- no rule: restore the set worn before mounting
     if db.preMount then
-        if EquippedSetName() == db.preMount or not Equip(db.preMount, "dismounted") then db.preMount = nil end
+        autoTarget = db.preMount
+        if cur == db.preMount or not Equip(db.preMount, "dismounted") then db.preMount = nil end
     end
 end
 
@@ -289,6 +339,8 @@ end
 local function MacroBody(spell)
     local set = Desired()
     if not set and db.enabled and RaidMode() ~= "off" and (IsMounted() or swimActive) then set = db.preMount end
+    -- don't undo a set the player chose by hand, or the fishing set
+    if manualSet or (db.enabled and FishingRuleActive()) then set = nil end
     local body = "#showtooltip " .. spell .. "\n"
     if set then body = body .. "/equipset " .. set .. "\n" end
     return body .. "/cast " .. spell
@@ -507,6 +559,20 @@ local function BuildPanel()
         function() return db.swimInPvP end, function(v) db.swimInPvP = v end)
         :SetPoint("TOPLEFT", 12, y)
     y = y - 28
+    Check(panel, "When fishing (pole in main hand)", function() return db.fishEnabled end, function(v) db.fishEnabled = v end)
+        :SetPoint("TOPLEFT", 12, y)
+    CycleButton(panel, function() return db.fishSet end, function(v) db.fishSet = v end)
+        :SetPoint("TOPLEFT", 140, y)
+    y = y - 30
+    Check(panel, "Use fishing set in BGs/arena",
+        function() return db.fishInPvP end, function(v) db.fishInPvP = v end)
+        :SetPoint("TOPLEFT", 12, y)
+    y = y - 28
+    Check(panel, "Keep a set I put on by hand (until zone/spec/mount/combat)",
+        function() return db.manualOverride ~= false end,
+        function(v) db.manualOverride = v; ClearManual() end)
+        :SetPoint("TOPLEFT", 12, y)
+    y = y - 28
     Check(panel, "Use PvP set when PvP flagged in the world",
         function() return db.pvpOnFlag end, function(v) db.pvpOnFlag = v end)
         :SetPoint("TOPLEFT", 12, y)
@@ -658,6 +724,17 @@ local function BuildSetDialog()
     Check(setDialog, "Also in BGs/arena",
         function() return db.swimInPvP end, function(v) db.swimInPvP = v end)
         :SetPoint("TOPLEFT", 24, y)
+    y = y - 30
+
+    Check(setDialog, "Use when fishing (pole in main hand)",
+        function() return db.fishEnabled and db.fishSet == currentSet end,
+        function(v)
+            if v then
+                db.fishSet, db.fishEnabled = currentSet, true
+            elseif db.fishSet == currentSet then
+                db.fishSet = nil
+            end
+        end):SetPoint("TOPLEFT", 12, y)
     y = y - 30
 
     local zoneCheck = Check(setDialog, "",
@@ -848,7 +925,7 @@ for _, e in ipairs({
     "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED",
     "ZONE_CHANGED_NEW_AREA", "PLAYER_MOUNT_DISPLAY_CHANGED", "EQUIPMENT_SETS_CHANGED",
     "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_SPECIALIZATION_CHANGED", "UNIT_FACTION",
-    "PLAYER_TARGET_CHANGED", "BAG_UPDATE_DELAYED", "PLAYERBANKSLOTS_CHANGED", "UNIT_INVENTORY_CHANGED",
+    "PLAYER_TARGET_CHANGED", "PLAYER_REGEN_DISABLED", "BAG_UPDATE_DELAYED", "PLAYERBANKSLOTS_CHANGED", "UNIT_INVENTORY_CHANGED",
 }) do pcall(f.RegisterEvent, f, e) end
 
 f:SetScript("OnEvent", function(_, event, arg1)
@@ -884,6 +961,12 @@ f:SetScript("OnEvent", function(_, event, arg1)
         HookEquipmentPane()
     end
     if event == "UNIT_FACTION" and arg1 ~= "player" then return end
+    -- a new situation ends the hold on a set the player put on by hand
+    if event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" or event == "PLAYER_REGEN_DISABLED"
+        or event == "PLAYER_MOUNT_DISPLAY_CHANGED" or event == "ACTIVE_TALENT_GROUP_CHANGED"
+        or event == "PLAYER_SPECIALIZATION_CHANGED" then
+        ClearManual()
+    end
     if event == "PLAYER_ENTERING_WORLD" and not macrosReady then
         -- the macro list may not be loaded right at login; wait so no duplicates get created
         C_Timer.After(3, function() macrosReady = true; UpdateMacros() end)
@@ -912,6 +995,12 @@ SLASH_AUTOSET1 = "/autoset"
 SlashCmdList.AUTOSET = function(msg)
     if msg == "pause" then
         AutoSet_Toggle()
+        return
+    end
+    if msg == "auto" then
+        ClearManual()
+        Msg("manual hold cleared")
+        Evaluate()
         return
     end
     if msg == "debug" then
@@ -950,6 +1039,9 @@ SlashCmdList.AUTOSET = function(msg)
         print(("AutoSet: zone = %s (%s), zone set = %s, target = %s / %s, target set = %s (from %s)"):format(
             tostring(zname), tostring(zk), tostring(zk and db.zones[zk] and db.zones[zk].set),
             tostring(TargetName()), tostring(TargetType()), tostring(targetSet), tostring(targetType)))
+        print(("AutoSet: fish set = %s (%s), pole worn = %s, fishing rule active = %s, manual hold = %s"):format(
+            tostring(db.fishSet), db.fishEnabled and "on" or "off", tostring(FishingPoleWorn()),
+            tostring(FishingRuleActive() and true or false), tostring(manualSet)))
         print(("AutoSet: wanted set = %s"):format(tostring((Desired()))))
         for name in pairs(warned) do
             local id = C_EquipmentSet.GetEquipmentSetID(name)

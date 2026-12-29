@@ -108,13 +108,48 @@ check(equipped == "Swim", "in a battleground when asked, got " .. equipped)
 env.AutoSetDB.swimInPvP, pvp = false, false
 env.AutoSetDB.specs = {}
 swimming, mounted, equipped = false, false, "Raid"
+handler(nil, "PLAYER_ENTERING_WORLD")
 tick(1, 5)
-mounted = true; swimming = true; tick(1, 4)
+mounted = true; handler(nil, "PLAYER_MOUNT_DISPLAY_CHANGED"); swimming = true; tick(1, 4)
 check(equipped == "Mount", "no spec rule: mounted, got " .. equipped)
 mounted = false; tick(1, 4)
 check(equipped == "Swim", "no spec rule: dismounted in the water, got " .. equipped)
 swimming = false; tick(1, 6)
 check(equipped == "Raid", "no spec rule: the set from before it all comes back, got " .. equipped)
+
+-- fishing: wearing the pole keeps the fishing set; taking it off goes back to the rules
+swimming, mounted, equipped = false, false, "Normal"
+env.AutoSetDB.specs = { [1] = { normal = "Normal" } }
+handler(nil, "PLAYER_ENTERING_WORLD"); tick(1, 3)
+sets.Fishing = 5; byID[5] = "Fishing"
+env.C_EquipmentSet.GetEquipmentSetIDs = function() return { 1, 2, 3, 4, 5 } end
+env.AutoSetDB.fishEnabled, env.AutoSetDB.fishSet = true, "Fishing"
+local pole = false
+env.GetInventoryItemID = function(_, slot) return slot == 16 and (pole and 6256 or 1) or nil end
+env.GetItemInfoInstant = function(id) if id == 6256 then return id, "Weapon", "Fishing Poles", "", 0, 2, 20 end return id, "Weapon", "Swords", "", 0, 2, 7 end
+tick(1, 3)
+check(equipped == "Normal", "no pole, no fishing set, got " .. equipped)
+pole = true; tick(1, 3)
+check(equipped == "Fishing", "pole in hand wears the fishing set, got " .. equipped)
+tick(1, 10)
+check(equipped == "Fishing", "the fishing set is kept, got " .. equipped)
+pole = false; tick(1, 3)
+check(equipped == "Normal", "pole off: back to the normal set, got " .. equipped)
+
+-- manual override: a set put on by hand is kept until the situation changes
+equipped = "Raid"; tick(1, 5)
+check(equipped == "Raid", "a set put on by hand is kept, got " .. equipped)
+swaps = {}; tick(1, 10)
+check(#swaps == 0, "nothing is swapped while holding")
+handler(nil, "ACTIVE_TALENT_GROUP_CHANGED"); tick(1, 3)
+check(equipped == "Normal", "spec change ends the hold, got " .. equipped)
+equipped = "Raid"; tick(1, 3)
+swimming = true; tick(1, 3)
+check(equipped == "Swim", "swimming ends the hold, got " .. equipped)
+swimming = false; tick(1, 6)
+equipped = "Raid"; tick(1, 3)
+env.AutoSetDB.manualOverride = false; tick(1, 3)
+check(equipped == "Normal", "with the option off the hold is gone, got " .. equipped)
 
 if failures > 0 then os.exit(1) end
 print("all swim tests passed")

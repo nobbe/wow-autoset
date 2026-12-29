@@ -13,6 +13,12 @@ equipment sets with its own system; it just decides which of your sets to wear.
   after you leave it, so wading along a shore does not swap gear back and forth. Off by
   default; turn it on in `/autoset` ("When swimming") or per set in the gear menu
   ("Use when swimming"). Not used in BGs/arenas unless you ask for it.
+- **Fishing set**: worn while a fishing pole is in your main hand (the set should contain the
+  pole). Take the pole off and the normal rules take over again. Off by default; "When fishing"
+  in `/autoset` or "Use when fishing" per set in the gear menu.
+- **Manual override**: a set you put on by hand is left alone until you change zone, spec,
+  mount, start swimming or enter combat (`/autoset auto` clears it right away). Can be turned
+  off in `/autoset`. Only whole-set switches count, not single items.
 - **PvP set** when PvP flagged in the world (optional).
 - **Zone rules**: wear a set in a specific dungeon or zone (e.g. Stratholme).
 - **Target rules**: wear a set against a creature type (e.g. Undead) or a specific
@@ -24,7 +30,7 @@ equipment sets with its own system; it just decides which of your sets to wear.
   can't be equipped, and pause/resume with `/autoset pause` or a key binding.
 - Pauses while you edit your equipment sets.
 
-Rule priority: mount > swim > zone > PvP > target > spec.
+Rule priority: mount > swim > fishing > zone > PvP > target > spec.
 
 Gear can't be swapped in combat, so swaps happen as soon as combat ends.
 
