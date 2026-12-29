@@ -1,9 +1,9 @@
 ## Interface: 16001
 ## X-Flavor: Camelot
 ## Title: AutoSet
-## Notes: Automatically switches Blizzard equipment sets based on spec, PvP, mount and swimming
+## Notes: Automatically switches Blizzard equipment sets based on spec, PvP, mount, swimming and fishing
 ## Author: nobbe
-## Version: 1.1.0
+## Version: 1.2.0
 ## X-Website: https://github.com/nobbe/wow-autoset
 
 ## SavedVariablesPerCharacter: AutoSetDB
